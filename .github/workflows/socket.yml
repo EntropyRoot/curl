@@ -1,0 +1,35 @@
+name: Apple QUIC socket readback
+on: [push]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      BASE: fb33362e42407edc50bc7d0c9a03e81499cb1763
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: curl/curl
+          ref: fb33362e42407edc50bc7d0c9a03e81499cb1763
+          path: curl-src
+          persist-credentials: false
+      - name: Prepare common dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          xcrun --show-sdk-version
+          clang --version
+          brew install libngtcp2 libnghttp3
+          python3 -m venv "$RUNNER_TEMP/h3env"
+          "$RUNNER_TEMP/h3env/bin/pip" install 'aioquic>=1.2,<2'
+      - name: Build and measure all three configurations
+        shell: bash
+        run: bash compare.sh
