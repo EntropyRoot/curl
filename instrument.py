@@ -4,10 +4,6 @@ from pathlib import Path
 source = Path(sys.argv[1]) / "lib"
 variant = sys.argv[2]
 sdk_option = int(sys.argv[3])
-opt_in = """#if !defined(__APPLE_USE_RFC_3542) && !defined(__APPLE_USE_RFC_2292)
-#define __APPLE_USE_RFC_3542
-#endif
-"""
 
 
 def insert(file, anchor, replacement):
@@ -17,13 +13,7 @@ def insert(file, anchor, replacement):
     path.write_text(body.replace(anchor, replacement))
 
 
-if variant == "file-local":
-    insert("cf-socket.c", '#include "curl_setup.h"', opt_in + '#include "curl_setup.h"')
-elif variant == "shared-header":
-    anchor = "#ifdef __APPLE__\n#include <sys/types.h>"
-    insert("curl_setup.h", anchor, "#ifdef __APPLE__\n" + opt_in + "#include <sys/types.h>")
-else:
-    assert variant == "baseline"
+assert variant in ("pr23825", "scoped")
 
 # Use the SDK-derived numeric option for readback only. Exposing its real name
 # to the baseline preprocessor would inadvertently enable the code under test.
@@ -42,3 +32,10 @@ after = """  if(ctx->addr.family == AF_INET6) {
   }"""
 anchor = "  linux_ip_dontfrag(ctx);"
 insert("cf-socket.c", anchor, anchor + "\n" + after.replace("SDK_OPTION", str(sdk_option)))
+
+anchor = "  linux_ip_dontfrag(ctx);"
+insert("cf-socket.c", anchor, '#ifdef IP_DONTFRAG\n#error "expected Catalina SDK without IP_DONTFRAG"\n#endif\n' + anchor)
+anchor = "    case SOCKEMSGSIZE:"
+insert("vquic/vquic.c", anchor, anchor + '\n      fprintf(stderr, "DF_EMSGSIZE len=%zu\\n", pktlen);')
+anchor = "  while((rv = sendmsg(qctx->sockfd, &msg, 0))"
+insert("vquic/vquic.c", anchor, '  if(pktlen > 1232)\n    fprintf(stderr, "DF_LARGE_SEND len=%zu\\n", pktlen);\n' + anchor)

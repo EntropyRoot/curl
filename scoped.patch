@@ -1,0 +1,67 @@
+diff --git a/lib/cf-socket.c b/lib/cf-socket.c
+index b1b5c19..518fcbe 100644
+--- a/lib/cf-socket.c
++++ b/lib/cf-socket.c
+@@ -2032,15 +2032,18 @@ static void linux_quic_ecn(struct cf_socket_ctx *ctx)
+ #define linux_quic_ecn(x)
+ #endif
+ 
+-#if (defined(__linux__) || defined(__APPLE__)) && defined(IP_DONTFRAG)
++#if (defined(__linux__) && defined(IP_DONTFRAG)) || \
++  (defined(__APPLE__) && (defined(IP_DONTFRAG) || defined(IPV6_DONTFRAG)))
+ static void linux_ip_dontfrag(struct cf_socket_ctx *ctx)
+ {
+   int val = 1;
+ 
+   switch(ctx->addr.family) {
++#ifdef IP_DONTFRAG
+   case AF_INET:
+     (void)setsockopt(ctx->sock, IPPROTO_IP, IP_DONTFRAG, &val, sizeof(val));
+     break;
++#endif
+ #ifdef IPV6_DONTFRAG
+   case AF_INET6:
+     (void)setsockopt(ctx->sock, IPPROTO_IPV6, IPV6_DONTFRAG,
+diff --git a/lib/curl_setup.h b/lib/curl_setup.h
+index 5c76978..bec67ce 100644
+--- a/lib/curl_setup.h
++++ b/lib/curl_setup.h
+@@ -175,6 +175,22 @@
+ /* system header files in our config files, avoid this at any cost. */
+ /* ================================================================ */
+ 
++#if (defined(USE_NGTCP2) && defined(USE_NGHTTP3)) || defined(USE_QUICHE)
++
++#ifdef CURL_WITH_MULTI_SSL
++#error "MultiSSL combined with QUIC is not supported"
++#endif
++
++#define USE_HTTP3
++#endif
++
++/* Expose IPV6_DONTFRAG before the first inclusion of <netinet/in.h>. */
++#if defined(__APPLE__) && defined(BUILDING_LIBCURL) && \
++  defined(USE_HTTP3) && defined(USE_IPV6) && \
++  !defined(__APPLE_USE_RFC_3542) && !defined(__APPLE_USE_RFC_2292)
++#define __APPLE_USE_RFC_3542
++#endif
++
+ #ifdef CURL_HAVE_ZLIB
+ #  ifndef ZLIB_CONST
+ #  define ZLIB_CONST  /* Use z_const. Supported by 1.2.5.2 and greater. */
+@@ -1554,15 +1570,6 @@ int getpwuid_r(uid_t uid, struct passwd *pwd, char *buf,
+ #define USE_HTTP2
+ #endif
+ 
+-#if (defined(USE_NGTCP2) && defined(USE_NGHTTP3)) || defined(USE_QUICHE)
+-
+-#ifdef CURL_WITH_MULTI_SSL
+-#error "MultiSSL combined with QUIC is not supported"
+-#endif
+-
+-#define USE_HTTP3
+-#endif
+-
+ /* WebAssembly builds have TCP_NODELAY, but runtime support is missing. */
+ #ifndef __EMSCRIPTEN__
+ #define CURL_TCP_NODELAY_SUPPORTED

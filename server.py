@@ -19,8 +19,12 @@ class LocalHTTP3(QuicConnectionProtocol):
             for message in self.http.handle_event(event):
                 if isinstance(message, HeadersReceived):
                     self.http.send_headers(message.stream_id, [(b":status", b"200")])
-                    self.http.send_data(message.stream_id, b"socket-test", end_stream=True)
+                    asyncio.get_running_loop().call_later(1.0, self.finish_response, message.stream_id)
                     self.transmit()
+
+    def finish_response(self, stream_id):
+        self.http.send_data(stream_id, b"socket-test", end_stream=True)
+        self.transmit()
 
 
 async def main():

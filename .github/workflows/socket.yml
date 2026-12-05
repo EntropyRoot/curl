@@ -1,10 +1,10 @@
-name: Apple QUIC socket readback
+name: Catalina SDK QUIC socket comparison
 on: [push]
 permissions:
   contents: read
 jobs:
   compare:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -27,9 +27,15 @@ jobs:
           uname -m
           xcrun --show-sdk-version
           clang --version
+          curl -fsSL --retry 3 https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX10.15.sdk.tar.xz -o "$RUNNER_TEMP/sdk.tar.xz"
+          shasum -a 256 "$RUNNER_TEMP/sdk.tar.xz"
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP"
+          for header in netinet/in.h netinet6/in6.h; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/phracker/MacOSX-SDKs/041600eda65c6a668f66cb7d56b7d1da3e8bcc93/MacOSX10.15.sdk/usr/include/$header" | cmp - "$RUNNER_TEMP/MacOSX10.15.sdk/usr/include/$header"
+          done
           brew install libngtcp2 libnghttp3
           python3 -m venv "$RUNNER_TEMP/h3env"
           "$RUNNER_TEMP/h3env/bin/pip" install 'aioquic>=1.2,<2'
-      - name: Build and measure all three configurations
+      - name: Build both patches and compare QUIC sockets and MTU 1280
         shell: bash
         run: bash compare.sh

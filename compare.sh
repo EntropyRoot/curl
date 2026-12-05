@@ -1,6 +1,8 @@
 set -euo pipefail
 test "$(git -C curl-src rev-parse HEAD)" = "$BASE"
-sdk=$(xcrun --sdk macosx --show-sdk-path)
+sdk="$RUNNER_TEMP/MacOSX10.15.sdk"
+test "$(uname -m)" = x86_64
+test -d "$sdk"
 df=$(printf '#include <netinet/in.h>\n' | xcrun clang -isysroot "$sdk" -D__APPLE_USE_RFC_3542 -dM -E -x c - | awk '$2 == "IPV6_DONTFRAG" {print $3}')
 [[ $df =~ ^[0-9]+$ ]]
 ssl_formula=$(brew deps libngtcp2 | awk '/^openssl(@|$)/ {print}' | tail -1)
@@ -18,16 +20,18 @@ srv=$!
 trap 'kill "$srv" 2>/dev/null || true; cat "$tmp/server.log"' EXIT
 for i in {1..50}; do [[ -f "$tmp/ready" ]] && break; sleep .2; done
 test -f "$tmp/ready"
-for variant in baseline file-local shared-header; do
+for variant in pr23825 scoped; do
   echo "::group::Build $variant"
   src="$tmp/$variant"
   build="$src-build"
   git -C curl-src worktree add --detach "$src" "$BASE"
+  git -C "$src" apply "$PWD/$variant.patch"
   python3 instrument.py "$src" "$variant" "$df"
   git -C "$src" diff --check
   git -C "$src" diff
   cmake -S "$src" -B "$build" -G Ninja -DCMAKE_UNITY_BUILD=ON -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_OSX_SYSROOT="$sdk" -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$ssl" \
+    -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$ssl" \
     -DCMAKE_PREFIX_PATH="$ssl;$ngtcp;$nghttp" -DUSE_NGTCP2=ON -DBUILD_SHARED_LIBS=OFF \
     -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF
   python3 - "$build" <<'PY'
@@ -42,6 +46,12 @@ for file in files:
     print(f"{file}: api.c line {a}, cf-socket.c line {c}")
 PY
   cmake --build "$build" --target curl --parallel 3
+  python3 - "$build/compile_commands.json" "$sdk" <<'PY'
+import json, sys
+commands = [r["command"] for r in json.load(open(sys.argv[1])) if "libcurl_static.dir/Unity/" in r["file"]]
+assert commands and all(sys.argv[2] in cmd for cmd in commands), commands
+print("SDK used to compile libcurl:", sys.argv[2])
+PY
   exe="$build/src/curl"
   "$exe" -V | tee "$src/version.txt"
   grep '^Features:.*HTTP3' "$src/version.txt"
@@ -61,3 +71,4 @@ PY
   done
 done
 cat "$tmp/results" >> "$GITHUB_STEP_SUMMARY"
+bash mtu.sh "$tmp"
