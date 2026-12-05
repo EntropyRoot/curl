@@ -11,4 +11,4 @@ index d4d0f25bfe24..ca7045ec17fd 100644
 +#endif
  #include <sys/types.h>
  #include <TargetConditionals.h>
- /* Fixup faulty target macro initialization in macOS SDK since v14.4 (as of
+ /* Fixup faulty target macro initialization in macOS SDK since 14.4 (as of
