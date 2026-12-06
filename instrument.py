@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -13,7 +14,7 @@ def insert(file, anchor, replacement):
     path.write_text(body.replace(anchor, replacement))
 
 
-assert variant in ("pr23825", "scoped")
+assert variant in ("master", "pr23825", "final")
 
 # Use the SDK-derived numeric option for readback only. Exposing its real name
 # to the baseline preprocessor would inadvertently enable the code under test.
@@ -34,7 +35,8 @@ anchor = "  linux_ip_dontfrag(ctx);"
 insert("cf-socket.c", anchor, anchor + "\n" + after.replace("SDK_OPTION", str(sdk_option)))
 
 anchor = "  linux_ip_dontfrag(ctx);"
-insert("cf-socket.c", anchor, '#ifdef IP_DONTFRAG\n#error "expected Catalina SDK without IP_DONTFRAG"\n#endif\n' + anchor)
+if os.environ["TEST_SDK"] == "10.15":
+    insert("cf-socket.c", anchor, '#ifdef IP_DONTFRAG\n#error "expected Catalina SDK without IP_DONTFRAG"\n#endif\n' + anchor)
 anchor = "    case SOCKEMSGSIZE:"
 insert("vquic/vquic.c", anchor, anchor + '\n      fprintf(stderr, "DF_EMSGSIZE len=%zu\\n", pktlen);')
 anchor = "  while((rv = sendmsg(qctx->sockfd, &msg, 0))"

@@ -1,7 +1,12 @@
 set -euo pipefail
 test "$(git -C curl-src rev-parse HEAD)" = "$BASE"
-sdk="$RUNNER_TEMP/MacOSX10.15.sdk"
-test "$(uname -m)" = x86_64
+if [[ $TEST_SDK = 10.15 ]]; then
+  sdk="$RUNNER_TEMP/MacOSX10.15.sdk"
+  test "$(uname -m)" = x86_64
+else
+  sdk=$(xcrun --sdk macosx --show-sdk-path)
+  test "$(xcrun --sdk macosx --show-sdk-version)" = "$TEST_SDK"
+fi
 test -d "$sdk"
 df=$(printf '#include <netinet/in.h>\n' | xcrun clang -isysroot "$sdk" -D__APPLE_USE_RFC_3542 -dM -E -x c - | awk '$2 == "IPV6_DONTFRAG" {print $3}')
 [[ $df =~ ^[0-9]+$ ]]
@@ -20,17 +25,17 @@ srv=$!
 trap 'kill "$srv" 2>/dev/null || true; cat "$tmp/server.log"' EXIT
 for i in {1..50}; do [[ -f "$tmp/ready" ]] && break; sleep .2; done
 test -f "$tmp/ready"
-for variant in pr23825 scoped; do
+for variant in master pr23825 final; do
   echo "::group::Build $variant"
   src="$tmp/$variant"
   build="$src-build"
   git -C curl-src worktree add --detach "$src" "$BASE"
-  git -C "$src" apply "$PWD/$variant.patch"
+  if [[ $variant != master ]]; then git -C "$src" apply "$PWD/$variant.patch"; fi
   python3 instrument.py "$src" "$variant" "$df"
   git -C "$src" diff --check
   git -C "$src" diff
   cmake -S "$src" -B "$build" -G Ninja -DCMAKE_UNITY_BUILD=ON -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 \
+    -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" -DCMAKE_OSX_DEPLOYMENT_TARGET="$TEST_SDK" \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$ssl" \
     -DCMAKE_PREFIX_PATH="$ssl;$ngtcp;$nghttp" -DUSE_NGTCP2=ON -DBUILD_SHARED_LIBS=OFF \
     -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF
@@ -72,3 +77,7 @@ PY
 done
 cat "$tmp/results" >> "$GITHUB_STEP_SUMMARY"
 bash mtu.sh "$tmp"
+git -C curl-src worktree add --detach "$tmp/prior" "$BASE"
+git -C "$tmp/prior" apply "$PWD/scoped.patch"
+cmake -S "$tmp/final" -B "$tmp/final-build" -DCURL_DISABLE_HTTP=ON
+python3 http_off.py "$tmp"

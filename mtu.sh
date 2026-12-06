@@ -26,7 +26,7 @@ trap cleanup EXIT
 sudo ifconfig lo0 mtu 1280
 ifconfig lo0
 route -n get -inet6 ::1
-for variant in pr23825 scoped; do
+for variant in master pr23825 final; do
   pcap="$tmp/$variant.pcap"
   capturelog="$tmp/$variant.capturelog"
   sudo sh -c 'echo $$ > "$1"; exec /usr/sbin/tcpdump -U -i lo0 -n -s 0 -w "$2" "ip6 and host ::1"' sh "$pidfile" "$pcap" 2>"$capturelog" &

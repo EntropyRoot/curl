@@ -1,14 +1,23 @@
-name: Catalina SDK QUIC socket comparison
+name: Reviewed Apple QUIC patch on two SDKs
 on: [push]
 permissions:
   contents: read
 jobs:
   compare:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            sdk: "10.15"
+          - runner: macos-15
+            sdk: "15.5"
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       BASE: fb33362e42407edc50bc7d0c9a03e81499cb1763
+      TEST_SDK: ${{ matrix.sdk }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,15 +36,17 @@ jobs:
           uname -m
           xcrun --show-sdk-version
           clang --version
+          if [[ "$TEST_SDK" = 10.15 ]]; then
           curl -fsSL --retry 3 https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX10.15.sdk.tar.xz -o "$RUNNER_TEMP/sdk.tar.xz"
           shasum -a 256 "$RUNNER_TEMP/sdk.tar.xz"
           tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP"
           for header in netinet/in.h netinet6/in6.h; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/phracker/MacOSX-SDKs/041600eda65c6a668f66cb7d56b7d1da3e8bcc93/MacOSX10.15.sdk/usr/include/$header" | cmp - "$RUNNER_TEMP/MacOSX10.15.sdk/usr/include/$header"
           done
+          fi
           brew install libngtcp2 libnghttp3
           python3 -m venv "$RUNNER_TEMP/h3env"
           "$RUNNER_TEMP/h3env/bin/pip" install 'aioquic>=1.2,<2'
-      - name: Build both patches and compare QUIC sockets and MTU 1280
+      - name: Compare master, PR 23825 and reviewed fix, then check HTTP-disabled build
         shell: bash
         run: bash compare.sh
