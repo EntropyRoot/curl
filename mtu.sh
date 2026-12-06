@@ -3,9 +3,20 @@ tmp=$1
 orig=$(ifconfig lo0 | awk '/mtu/{for(i=1;i<=NF;i++) if($i=="mtu") {print $(i+1); exit}}')
 [[ $orig =~ ^[0-9]+$ ]]
 cap=
+pidfile="$tmp/capture.pid"
 stopcap() {
   if [[ -n "$cap" ]]; then
-    sudo kill -INT "$cap" || true
+    real=$(cat "$pidfile")
+    if [[ $(ps -p "$real" -o comm=) == *tcpdump* ]]; then
+      sudo kill -TERM "$real" || true
+      for i in {1..40}; do
+        if ! sudo kill -0 "$real" 2>/dev/null; then break; fi
+        sleep .1
+      done
+      if [[ $(ps -p "$real" -o comm=) == *tcpdump* ]]; then
+        sudo kill -KILL "$real" || true
+      fi
+    fi
     wait "$cap" || true
     cap=
   fi
@@ -18,7 +29,7 @@ route -n get -inet6 ::1
 for variant in pr23825 scoped; do
   pcap="$tmp/$variant.pcap"
   capturelog="$tmp/$variant.capturelog"
-  sudo tcpdump -U -i lo0 -n -s 0 -w "$pcap" 'ip6 and host ::1' 2>"$capturelog" &
+  sudo sh -c 'echo $$ > "$1"; exec /usr/sbin/tcpdump -U -i lo0 -n -s 0 -w "$2" "ip6 and host ::1"' sh "$pidfile" "$pcap" 2>"$capturelog" &
   cap=$!
   for i in {1..50}; do if grep -q 'listening on' "$capturelog"; then break; fi; sleep .1; done
   grep 'listening on' "$capturelog"
