@@ -1,0 +1,44 @@
+From 055ccbb2c6b82b5f427f333f0ccb90360363bc85 Mon Sep 17 00:00:00 2001
+From: Scorpion <merihad1997@gmail.com>
+Date: Fri, 11 Dec 2026 08:00:57 +1100
+Subject: [PATCH] cf-socket: set IPV6_DONTFRAG on Apple without IP_DONTFRAG
+
+Older Apple SDKs, like the one for macOS 10.15, do not define
+IP_DONTFRAG. The whole function was then skipped, so IPV6_DONTFRAG was
+not set even with __APPLE_USE_RFC_3542 defined.
+
+Linux is unchanged: glibc has IPV6_DONTFRAG but no IP_DONTFRAG, and
+QUIC sockets there use IP(V6)_MTU_DISCOVER instead.
+
+Follow-up to 759d2553fd
+---
+ lib/cf-socket.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/lib/cf-socket.c b/lib/cf-socket.c
+index ffe0055..2ca049e 100644
+--- a/lib/cf-socket.c
++++ b/lib/cf-socket.c
+@@ -2031,15 +2031,18 @@ static void linux_quic_ecn(struct cf_socket_ctx *ctx)
+ #define linux_quic_ecn(x)
+ #endif
+ 
+-#if (defined(__linux__) || defined(__APPLE__)) && defined(IP_DONTFRAG)
++#if (defined(__linux__) && defined(IP_DONTFRAG)) || \
++  (defined(__APPLE__) && (defined(IP_DONTFRAG) || defined(IPV6_DONTFRAG)))
+ static void linux_ip_dontfrag(struct cf_socket_ctx *ctx)
+ {
+   int val = 1;
+ 
+   switch(ctx->addr.family) {
++#ifdef IP_DONTFRAG
+   case AF_INET:
+     (void)setsockopt(ctx->sock, IPPROTO_IP, IP_DONTFRAG, &val, sizeof(val));
+     break;
++#endif
+ #ifdef IPV6_DONTFRAG
+   case AF_INET6:
+     (void)setsockopt(ctx->sock, IPPROTO_IPV6, IPV6_DONTFRAG,
+-- 
+2.54.0.windows.1
+
